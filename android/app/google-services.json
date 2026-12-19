@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "673920761084",
+    "project_id": "ecobank-4ddd3",
+    "storage_bucket": "ecobank-4ddd3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:673920761084:android:cc2a383776adda6bc9ab79",
+        "android_client_info": {
+          "package_name": "com.example.aplikasi_eco_bank"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdgb8AU79Eq21Ln1XgJJNB34LXtJSq8Y0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:673920761084:android:a4fe57733ab946a9c9ab79",
+        "android_client_info": {
+          "package_name": "com.example.eco_bank"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdgb8AU79Eq21Ln1XgJJNB34LXtJSq8Y0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
