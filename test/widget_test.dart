@@ -1,30 +1,46 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:eco_bank/main.dart';
+import 'package:eco_bank/models/user_model.dart';
+import 'package:eco_bank/screens/beranda_screen.dart';
+import 'package:eco_bank/screens/riwayat_screen.dart';
+import 'package:eco_bank/screens/setor_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('UserModel.fromMap dan toMap memetakan field dengan benar', () {
+    final model = UserModel.fromMap(<String, dynamic>{
+      'uid': 'uid-123',
+      'nama': 'Bayu',
+      'email': 'bayu@example.com',
+      'saldo': 0,
+    });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(model.uid, 'uid-123');
+    expect(model.nama, 'Bayu');
+    expect(model.email, 'bayu@example.com');
+    expect(model.saldo, 0);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    final map = model.toMap();
+    expect(map['uid'], 'uid-123');
+    expect(map['nama'], 'Bayu');
+    expect(map['email'], 'bayu@example.com');
+    expect(map['saldo'], 0);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('Halaman placeholder EcoBank tampil tanpa error', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: BerandaScreen()),
+    );
+    expect(find.text('Halaman Beranda'), findsOneWidget);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: SetorScreen()),
+    );
+    expect(find.text('Halaman Setor Sampah'), findsOneWidget);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: RiwayatScreen()),
+    );
+    expect(find.text('Halaman Riwayat'), findsOneWidget);
   });
 }
