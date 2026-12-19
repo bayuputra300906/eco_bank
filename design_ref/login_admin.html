@@ -1,0 +1,227 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login Admin — EcoBank</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#087F5B',
+        'success': '#16A36A',
+        'on-success': '#282828',
+        'success-container': '#DDF5E9',
+        'on-success-container': '#087C59',
+        'warning': '#F4A340',
+        'on-warning': '#172B24',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#92400E',
+        'light-primary': '#087F5B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#DDF5E9',
+        'light-on-primary-container': '#087C59',
+        'light-secondary': '#172B24',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E6EFEA',
+        'light-on-secondary-container': '#172B24',
+        'light-error': '#E45757',
+        'light-on-error': '#1F1F1F',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#991B1B',
+        'light-background': '#F8FAF9',
+        'light-on-background': '#172B24',
+        'light-surface': '#F8FAF9',
+        'light-surface-lowest': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F5F3',
+        'light-surface-container': '#E8EFEA',
+        'light-surface-container-high': '#DCE6E0',
+        'light-on-surface': '#172B24',
+        'light-on-surface-variant': '#5C6B64',
+        'light-outline': '#77857E',
+        'light-outline-variant': '#D5E0DA',
+        'dark-primary': '#34D399',
+        'dark-on-primary': '#052E20',
+        'dark-primary-container': '#065F46',
+        'dark-on-primary-container': '#DDF5E9',
+        'dark-secondary': '#A7F3D0',
+        'dark-on-secondary': '#052E20',
+        'dark-secondary-container': '#1F332B',
+        'dark-on-secondary-container': '#DDF5E9',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#7F1D1D',
+        'dark-error-container': '#991B1B',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0F1714',
+        'dark-on-background': '#E8EFEA',
+        'dark-surface': '#0F1714',
+        'dark-surface-lowest': '#141F1B',
+        'dark-surface-container-lowest': '#141F1B',
+        'dark-surface-container-low': '#192621',
+        'dark-surface-container': '#1F2E28',
+        'dark-surface-container-high': '#273932',
+        'dark-on-surface': '#E8EFEA',
+        'dark-on-surface-variant': '#9FB0A8',
+        'dark-outline': '#77857E',
+        'dark-outline-variant': '#2C3E36',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'metric': ['"Plus Jakarta Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'metric-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'metric-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'metric-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '250ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto bg-light-surface flex flex-col justify-between px-page-margin py-gutter-xl" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <main class="flex flex-col gap-section my-auto py-gutter-lg">
+      <!-- Brand Header: EcoBank Pengelola -->
+      <header class="flex flex-col items-start gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-12 h-12 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-[26px]" aria-hidden="true">eco</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">EcoBank</span>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">Portal Pengelola</span>
+            </div>
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Administrasi Unit Bank Sampah</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs pt-gutter-sm">
+          <h1 class="font-headline text-headline-lg text-light-on-surface text-balance" data-design-text-token="headline-lg">Masuk Admin</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant text-pretty" data-design-text-token="body-md">
+            Verifikasi setoran warga, atur harga sampah, dan kelola transaksi unit.
+          </p>
+        </div>
+      </header>
+
+      <!-- Form Card -->
+      <section aria-label="Formulir masuk admin" class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl shadow-sm flex flex-col gap-gutter-lg">
+        <form class="flex flex-col gap-gutter-lg" onsubmit="return false;">
+          <!-- Input Email -->
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="admin-email" class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">
+              Email Pengelola
+            </label>
+            <input id="admin-email" type="email" placeholder="pengelola@ecobank.id" class="w-full rounded bg-light-surface text-light-on-surface border border-light-outline-variant px-gutter-md py-gutter-md font-body text-body-md placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none">
+          </div>
+
+          <!-- Input Kata Sandi -->
+          <div class="flex flex-col gap-gutter-xs">
+            <label for="admin-password" class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">
+              Kata Sandi
+            </label>
+            <div class="relative">
+              <input id="admin-password" type="password" placeholder="Masukkan kata sandi" class="w-full rounded bg-light-surface text-light-on-surface border border-light-outline-variant pl-gutter-md pr-11 py-gutter-md font-body text-body-md placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:outline-none">
+              <button id="toggle-admin-pass" type="button" aria-label="Tampilkan kata sandi" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container-low">
+                <span id="admin-pass-icon" class="material-symbols-outlined text-[20px]" aria-hidden="true">visibility</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- COMPONENT: button-primary -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:opacity-95 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2">
+            <span data-design-text-token="label-lg">Masuk</span>
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="pt-gutter-lg pb-gutter-sm flex flex-col items-center gap-gutter-sm text-center">
+      <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">
+        Akses khusus petugas bank sampah terdaftar.
+      </p>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('toggle-admin-pass');
+      const input = document.getElementById('admin-password');
+      const icon = document.getElementById('admin-pass-icon');
+      if (btn && input && icon) {
+        btn.addEventListener('click', function () {
+          const isPass = input.type === 'password';
+          input.type = isPass ? 'text' : 'password';
+          icon.textContent = isPass ? 'visibility_off' : 'visibility';
+          btn.setAttribute('aria-label', isPass ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>
