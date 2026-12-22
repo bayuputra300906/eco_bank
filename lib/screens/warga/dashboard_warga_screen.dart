@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../services/auth_service.dart';
+import '../../services/deposit_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import 'widgets/warga_bottom_nav.dart';
+import 'widgets/warga_empty_state.dart';
 import 'widgets/warga_transaction_card.dart';
 
-/// Halaman Dashboard Warga EcoBank sesuai referensi `design_ref/dashboard_warga.html`.
+/// Halaman Dashboard Warga EcoBank dengan data real-time dari Cloud Firestore.
 class DashboardWargaScreen extends StatefulWidget {
   const DashboardWargaScreen({
     super.key,
@@ -20,6 +24,8 @@ class DashboardWargaScreen extends StatefulWidget {
 }
 
 class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
+  final AuthService _authService = const AuthService();
+  final DepositService _depositService = const DepositService();
   bool _isBalanceVisible = true;
 
   static const List<({String name, String price, IconData icon})> _wastePrices =
@@ -46,53 +52,106 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
     ),
   ];
 
-  static const List<WargaTransactionItem> _recentTransactions = [
-    WargaTransactionItem(
-      title: 'Setor Kardus',
-      subtitle: 'Hari ini • Perkiraan 5,0 kg',
-      amount: 'Est. Rp 16.000',
-      status: 'Menunggu',
-      icon: Icons.hourglass_top,
-      iconBg: AppColors.warningContainer,
-      iconColor: AppColors.onWarningContainer,
-      amountColor: AppColors.lightOnSurface,
-      badgeBg: AppColors.warningContainer,
-      badgeText: AppColors.onWarningContainer,
-    ),
-    WargaTransactionItem(
-      title: 'Setor Plastik & Logam',
-      subtitle: '15 Des 2026 • 6,4 kg',
-      amount: '+Rp 38.400',
-      status: 'Berhasil',
-      icon: Icons.recycling,
-      iconBg: AppColors.successContainer,
-      iconColor: AppColors.onSuccessContainer,
-      amountColor: AppColors.lightPrimary,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-    ),
-    WargaTransactionItem(
-      title: 'Transfer Bank BCA',
-      subtitle: '12 Des 2026 • 14:20 WIB',
-      amount: '-Rp 50.000',
-      status: 'Berhasil',
-      icon: Icons.account_balance_outlined,
-      iconBg: AppColors.lightSurfaceContainerLow,
-      iconColor: AppColors.lightOnSurface,
-      amountColor: AppColors.lightOnSurface,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-    ),
-  ];
-
   void _toggleBalance() {
     setState(() {
       _isBalanceVisible = !_isBalanceVisible;
     });
   }
 
+  String _greetingByTime() {
+    final int hour = DateTime.now().hour;
+    if (hour < 11) return 'Selamat pagi,';
+    if (hour < 15) return 'Selamat siang,';
+    if (hour < 18) return 'Selamat sore,';
+    return 'Selamat malam,';
+  }
+
+  void _showNotificationsSheet(
+    BuildContext context,
+    List<DepositRecord> deposits,
+  ) {
+    final List<DepositRecord> recent = deposits.take(5).toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.lightSurfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              AppSpacing.gutterMd,
+              AppSpacing.pageMargin,
+              AppSpacing.gutterXl,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.lightOutlineVariant,
+                      borderRadius: AppRadius.borderFull,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.gutterMd),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Text(
+                      'Notifikasi',
+                      style: AppTypography.headlineMd(
+                        color: AppColors.lightOnSurface,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.gutterSm),
+                if (recent.isEmpty)
+                  const WargaEmptyState(
+                    icon: Icons.notifications_none_outlined,
+                    message: 'Belum ada notifikasi',
+                    subtitle:
+                        'Aktivitas setoran dan mutasi saldo Anda akan muncul di sini.',
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: recent.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.gutterSm),
+                      itemBuilder: (BuildContext ctx, int index) {
+                        return WargaTransactionCard(
+                          item: WargaTransactionItem.fromDeposit(recent[index]),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String? userId = _authService.currentUser?.uid;
+
     return Scaffold(
       backgroundColor: AppColors.lightSurface,
       bottomNavigationBar: widget.showBottomNav
@@ -103,46 +162,78 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           : null,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppSpacing.mobileViewportWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _buildHeader(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.pageMargin,
+        child: StreamBuilder<UserProfile?>(
+          stream: _authService.watchCurrentUserProfile(),
+          builder: (
+            BuildContext context,
+            AsyncSnapshot<UserProfile?> userSnapshot,
+          ) {
+            final UserProfile? profile = userSnapshot.data;
+            final String displayName =
+                profile?.nama ??
+                _authService.currentUser?.displayName ??
+                _authService.currentUser?.email ??
+                'Warga EcoBank';
+            final int saldo = profile?.saldo ?? 0;
+
+            return StreamBuilder<List<DepositRecord>>(
+              stream: _depositService.watchDeposits(userId: userId),
+              builder: (
+                BuildContext context,
+                AsyncSnapshot<List<DepositRecord>> depositSnapshot,
+              ) {
+                final List<DepositRecord> deposits =
+                    depositSnapshot.data ?? const <DepositRecord>[];
+
+                return SingleChildScrollView(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AppSpacing.mobileViewportWidth,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildBalanceCard(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildSummaryStats(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildLatestPrices(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildRecentTransactions(),
-                        ],
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.section),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _buildHeader(displayName, deposits),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.pageMargin,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  _buildBalanceCard(saldo),
+                                  const SizedBox(height: AppSpacing.gutterXl),
+                                  _buildSummaryStats(deposits),
+                                  const SizedBox(height: AppSpacing.gutterXl),
+                                  _buildLatestPrices(),
+                                  const SizedBox(height: AppSpacing.gutterXl),
+                                  _buildRecentTransactions(
+                                    deposits,
+                                    isLoading:
+                                        depositSnapshot.connectionState ==
+                                        ConnectionState.waiting,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(String displayName, List<DepositRecord> deposits) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
@@ -153,93 +244,88 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.lightPrimaryContainer,
-                  border: Border.all(
-                    color: AppColors.lightOutlineVariant,
-                    width: 1,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'BS',
-                  style: AppTypography.labelLg(
-                    color: AppColors.lightOnPrimaryContainer,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.gutterMd),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Selamat siang,',
-                    style: AppTypography.bodySm(
-                      color: AppColors.lightOnSurfaceVariant,
-                    ),
-                  ),
-                  Text(
-                    'Budi Santoso',
-                    style: AppTypography.headlineMd(
-                      color: AppColors.lightOnSurface,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          Stack(
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.lightSurfaceContainerLowest,
-                  border: Border.all(
-                    color: AppColors.lightOutlineVariant,
-                    width: 1,
-                  ),
-                  boxShadow: AppShadows.sm,
-                ),
-                child: IconButton(
-                  onPressed: () {},
-                  padding: EdgeInsets.zero,
-                  tooltip: 'Notifikasi',
-                  icon: const Icon(
-                    Icons.notifications_outlined,
-                    size: 20,
-                    color: AppColors.lightOnSurface,
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 8,
-                right: 10,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
+          Expanded(
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.lightError,
+                    color: AppColors.lightPrimaryContainer,
+                    border: Border.all(
+                      color: AppColors.lightOutlineVariant,
+                      width: 1,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    AppFormatters.initials(displayName),
+                    style: AppTypography.labelLg(
+                      color: AppColors.lightOnPrimaryContainer,
+                    ),
                   ),
                 ),
+                const SizedBox(width: AppSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _greetingByTime(),
+                        style: AppTypography.bodySm(
+                          color: AppColors.lightOnSurfaceVariant,
+                        ),
+                      ),
+                      Text(
+                        displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.headlineMd(
+                          color: AppColors.lightOnSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.gutterSm),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.lightSurfaceContainerLowest,
+              border: Border.all(
+                color: AppColors.lightOutlineVariant,
+                width: 1,
               ),
-            ],
+              boxShadow: AppShadows.sm,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: IconButton(
+                onPressed: () => _showNotificationsSheet(context, deposits),
+                padding: EdgeInsets.zero,
+                tooltip: 'Notifikasi',
+                icon: const Icon(
+                  Icons.notifications_outlined,
+                  size: 20,
+                  color: AppColors.lightOnSurface,
+                ),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBalanceCard() {
+  Widget _buildBalanceCard(int saldo) {
     return Container(
       padding: AppSpacing.cardPadding,
       decoration: const BoxDecoration(
@@ -293,7 +379,7 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           ),
           const SizedBox(height: AppSpacing.gutterLg),
           Text(
-            _isBalanceVisible ? 'Rp 245.500' : 'Rp ••••••',
+            _isBalanceVisible ? AppFormatters.formatRupiah(saldo) : 'Rp ••••••',
             style: AppTypography.metricLg(color: AppColors.lightOnPrimary)
                 .copyWith(fontFeatures: const <FontFeature>[
               FontFeature.tabularFigures(),
@@ -346,7 +432,16 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
     );
   }
 
-  Widget _buildSummaryStats() {
+  Widget _buildSummaryStats(List<DepositRecord> deposits) {
+    final double totalKg = deposits.fold<double>(
+      0.0,
+      (double sum, DepositRecord item) => sum + item.beratKg,
+    );
+    final int totalIncome = deposits.fold<int>(
+      0,
+      (int sum, DepositRecord item) => sum + item.totalNilai,
+    );
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -354,7 +449,7 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           Expanded(
             child: _StatCard(
               label: 'Total Sampah',
-              value: '42,5 kg',
+              value: '${AppFormatters.formatWeight(totalKg)} kg',
               valueStyle: AppTypography.metricMd(color: AppColors.lightPrimary),
             ),
           ),
@@ -362,7 +457,7 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           Expanded(
             child: _StatCard(
               label: 'Transaksi',
-              value: '14 kali',
+              value: '${deposits.length} kali',
               valueStyle:
                   AppTypography.metricMd(color: AppColors.lightOnSurface),
             ),
@@ -371,7 +466,7 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           Expanded(
             child: _StatCard(
               label: 'Pendapatan',
-              value: 'Rp 382.000',
+              value: AppFormatters.formatRupiah(totalIncome),
               valueStyle:
                   AppTypography.metricSm(color: AppColors.lightOnSurface),
             ),
@@ -428,7 +523,12 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
     );
   }
 
-  Widget _buildRecentTransactions() {
+  Widget _buildRecentTransactions(
+    List<DepositRecord> deposits, {
+    required bool isLoading,
+  }) {
+    final List<DepositRecord> recent = deposits.take(3).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -452,18 +552,32 @@ class _DashboardWargaScreenState extends State<DashboardWargaScreen> {
           ],
         ),
         const SizedBox(height: AppSpacing.gutterMd),
-        Column(
-          children: List<Widget>.generate(_recentTransactions.length, (index) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: index < _recentTransactions.length - 1
-                    ? AppSpacing.gutterSm
-                    : 0,
-              ),
-              child: WargaTransactionCard(item: _recentTransactions[index]),
-            );
-          }),
-        ),
+        if (isLoading && deposits.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.gutterLg),
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.lightPrimary),
+            ),
+          )
+        else if (recent.isEmpty)
+          const WargaEmptyState(
+            message: 'Belum ada setoran sampah',
+            subtitle:
+                'Ajukan setoran sampah pertama Anda untuk mulai menabung di EcoBank.',
+          )
+        else
+          Column(
+            children: List<Widget>.generate(recent.length, (int index) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: index < recent.length - 1 ? AppSpacing.gutterSm : 0,
+                ),
+                child: WargaTransactionCard(
+                  item: WargaTransactionItem.fromDeposit(recent[index]),
+                ),
+              );
+            }),
+          ),
       ],
     );
   }

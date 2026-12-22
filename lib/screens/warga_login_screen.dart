@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import 'admin_login_screen.dart';
 import 'warga/warga_main_shell.dart';
+import 'warga_register_screen.dart';
 
 /// Halaman masuk (login) khusus akun Warga EcoBank.
 ///
@@ -16,9 +18,11 @@ class WargaLoginScreen extends StatefulWidget {
 }
 
 class _WargaLoginScreenState extends State<WargaLoginScreen> {
+  final AuthService _authService = const AuthService();
   final TextEditingController _identifierController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -31,6 +35,85 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
     setState(() {
       _obscurePassword = !_obscurePassword;
     });
+  }
+
+  Future<void> _signIn() async {
+    if (_isLoading) return;
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      await _authService.signInWithEmailAndPassword(
+        email: _identifierController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => const WargaMainShell(),
+        ),
+      );
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      _showMessage(e.message);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showForgotPasswordDialog() async {
+    final TextEditingController resetEmailController = TextEditingController(
+      text: _identifierController.text.trim(),
+    );
+    final String? targetEmail = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Pemulihan Kata Sandi'),
+          content: TextField(
+            controller: resetEmailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              hintText: 'Masukkan email terdaftar',
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext)
+                  .pop(resetEmailController.text.trim()),
+              child: const Text('Kirim'),
+            ),
+          ],
+        );
+      },
+    );
+    resetEmailController.dispose();
+
+    if (targetEmail == null || targetEmail.isEmpty) return;
+    try {
+      await _authService.sendPasswordResetEmail(targetEmail);
+      if (!mounted) return;
+      _showMessage('Instruksi pemulihan telah dikirim ke $targetEmail.');
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      _showMessage(e.message);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -180,16 +263,16 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          'Email atau Nomor Telepon',
+          'Email',
           style: AppTypography.labelLg(color: AppColors.lightOnSurface),
         ),
         const SizedBox(height: AppSpacing.gutterXs),
         TextField(
           controller: _identifierController,
-          keyboardType: TextInputType.text,
+          keyboardType: TextInputType.emailAddress,
           style: AppTypography.bodyMd(color: AppColors.lightOnSurface),
           decoration: _inputDecoration(
-            hintText: 'contoh@email.com atau 0812xxxx',
+            hintText: 'Masukkan email Anda',
           ),
         ),
       ],
@@ -211,7 +294,7 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
             ),
             const SizedBox(width: AppSpacing.gutterSm),
             GestureDetector(
-              onTap: () {},
+              onTap: _showForgotPasswordDialog,
               child: Text(
                 'Lupa kata sandi?',
                 style: AppTypography.labelSm(color: AppColors.lightPrimary),
@@ -307,13 +390,7 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
     return SizedBox(
       width: double.infinity,
       child: FilledButton(
-        onPressed: () {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(
-              builder: (_) => const WargaMainShell(),
-            ),
-          );
-        },
+        onPressed: _isLoading ? null : _signIn,
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.lightPrimary,
           foregroundColor: AppColors.lightOnPrimary,
@@ -328,10 +405,19 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
             borderRadius: AppRadius.borderDefault,
           ),
         ),
-        child: Text(
-          'Masuk',
-          style: AppTypography.labelLg(color: AppColors.lightOnPrimary),
-        ),
+        child: _isLoading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.lightOnPrimary,
+                ),
+              )
+            : Text(
+                'Masuk',
+                style: AppTypography.labelLg(color: AppColors.lightOnPrimary),
+              ),
       ),
     );
   }
@@ -355,7 +441,13 @@ class _WargaLoginScreenState extends State<WargaLoginScreen> {
                 ),
               ),
               GestureDetector(
-                onTap: () {},
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WargaRegisterScreen(),
+                    ),
+                  );
+                },
                 child: Text(
                   'Daftar akun',
                   style: AppTypography.labelLg(color: AppColors.lightPrimary),

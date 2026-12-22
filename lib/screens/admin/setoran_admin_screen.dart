@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../services/deposit_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import 'widgets/admin_bottom_nav.dart';
 import 'widgets/admin_shared_widgets.dart';
 
@@ -10,10 +12,7 @@ enum _SetoranStatusFilter {
   ditolak,
 }
 
-/// Halaman Verifikasi Setoran Admin untuk tab `Setoran`.
-///
-/// Mengikuti spesifikasi fitur Verifikasi Setoran di `PRD.md` serta gaya
-/// komponen dari `dashboard_admin.html` dan `pembayaran_admin.html`.
+/// Halaman Verifikasi Setoran Admin dengan data real-time dari Cloud Firestore.
 class SetoranAdminScreen extends StatefulWidget {
   const SetoranAdminScreen({
     super.key,
@@ -29,7 +28,194 @@ class SetoranAdminScreen extends StatefulWidget {
 }
 
 class _SetoranAdminScreenState extends State<SetoranAdminScreen> {
+  final DepositService _depositService = const DepositService();
   _SetoranStatusFilter _activeFilter = _SetoranStatusFilter.menunggu;
+
+  void _showNotificationsSheet(
+    BuildContext context,
+    List<DepositRecord> deposits,
+  ) {
+    final List<DepositRecord> pending =
+        deposits.where((item) => item.status == 'Menunggu').toList();
+    final List<DepositRecord> listToShow =
+        pending.isNotEmpty ? pending : deposits.take(5).toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.lightSurfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              AppSpacing.gutterMd,
+              AppSpacing.pageMargin,
+              AppSpacing.gutterXl,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.lightOutlineVariant,
+                      borderRadius: AppRadius.borderFull,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.gutterMd),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Text(
+                      pending.isNotEmpty
+                          ? 'Notifikasi (${pending.length} Menunggu)'
+                          : 'Notifikasi Setoran',
+                      style: AppTypography.headlineMd(
+                        color: AppColors.lightOnSurface,
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.gutterSm),
+                if (listToShow.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: AppSpacing.gutterXl),
+                    child: Text(
+                      'Belum ada notifikasi setoran baru.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: listToShow.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.gutterSm),
+                      itemBuilder: (BuildContext ctx, int index) {
+                        final DepositRecord item = listToShow[index];
+                        final bool isPending = item.status == 'Menunggu';
+                        return ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: AppRadius.borderMd,
+                            side: const BorderSide(
+                              color: AppColors.lightOutlineVariant,
+                            ),
+                          ),
+                          title: Text(
+                            '${item.userName} • Setor ${item.jenisSampah}',
+                            style: AppTypography.titleMd(
+                              color: AppColors.lightOnSurface,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${AppFormatters.formatWeight(item.beratKg)} kg • ${AppFormatters.formatRupiah(item.totalNilai)}',
+                          ),
+                          trailing: AdminStatusBadge(
+                            label: item.status,
+                            backgroundColor: isPending
+                                ? AppColors.warningContainer
+                                : AppColors.successContainer,
+                            textColor: isPending
+                                ? AppColors.onWarningContainer
+                                : AppColors.onSuccessContainer,
+                          ),
+                          onTap: () {
+                            Navigator.of(sheetContext).pop();
+                            _showDepositDetailDialog(context, item);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showDepositDetailDialog(BuildContext context, DepositRecord item) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: Text('Detail Setoran • ${item.userName}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _InfoRow(label: 'Jenis Sampah', value: item.jenisSampah),
+              const SizedBox(height: 8),
+              _InfoRow(
+                label: 'Berat',
+                value: '${AppFormatters.formatWeight(item.beratKg)} kg',
+              ),
+              const SizedBox(height: 8),
+              _InfoRow(
+                label: 'Total Nilai',
+                value: AppFormatters.formatRupiah(item.totalNilai),
+              ),
+              const SizedBox(height: 8),
+              _InfoRow(
+                label: 'Metode',
+                value: item.metodePenerimaan == 'saldo'
+                    ? 'Saldo EcoBank'
+                    : 'Tunai',
+              ),
+              const SizedBox(height: 8),
+              _InfoRow(label: 'Status', value: item.status),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.gutterMd),
+                decoration: BoxDecoration(
+                  color: AppColors.lightSurfaceContainerLow,
+                  borderRadius: AppRadius.borderDefault,
+                  border: Border.all(color: AppColors.lightOutlineVariant),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.photo_outlined,
+                      size: 36,
+                      color: AppColors.lightOnSurfaceVariant,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Foto sampah belum tersimpan di server.\nPastikan foto diunggah & disimpan ke Firestore/Storage.',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.bodySm(
+                        color: AppColors.lightOnSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Tutup'),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,44 +229,55 @@ class _SetoranAdminScreenState extends State<SetoranAdminScreen> {
           : null,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppSpacing.mobileViewportWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _buildHeader(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.pageMargin,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildSummaryRow(),
-                          const SizedBox(height: AppSpacing.gutterLg),
-                          _buildStatusTabs(),
-                          const SizedBox(height: AppSpacing.gutterLg),
-                          _buildDepositList(),
-                        ],
-                      ),
+        child: StreamBuilder<List<DepositRecord>>(
+          stream: _depositService.watchDeposits(),
+          builder: (
+            BuildContext context,
+            AsyncSnapshot<List<DepositRecord>> snapshot,
+          ) {
+            final List<DepositRecord> deposits =
+                snapshot.data ?? const <DepositRecord>[];
+
+            return SingleChildScrollView(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppSpacing.mobileViewportWidth,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.section),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _buildHeader(context, deposits),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.pageMargin,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _buildSummaryRow(deposits),
+                              const SizedBox(height: AppSpacing.gutterLg),
+                              _buildStatusTabs(),
+                              const SizedBox(height: AppSpacing.gutterLg),
+                              _buildDepositList(context, deposits),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(BuildContext context, List<DepositRecord> deposits) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
@@ -119,13 +316,29 @@ class _SetoranAdminScreenState extends State<SetoranAdminScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.gutterSm),
-          const AdminNotificationButton(),
+          Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _showNotificationsSheet(context, deposits),
+              child: const IgnorePointer(
+                child: AdminNotificationButton(),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildSummaryRow() {
+  Widget _buildSummaryRow(List<DepositRecord> deposits) {
+    final int pendingCount =
+        deposits.where((item) => item.status == 'Menunggu').length;
+    final int completedCount = deposits
+        .where((item) => item.status == 'Berhasil' || item.status == 'Disetujui')
+        .length;
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -133,15 +346,15 @@ class _SetoranAdminScreenState extends State<SetoranAdminScreen> {
           Expanded(
             child: _SetoranSummaryCard(
               label: 'Menunggu Verifikasi',
-              value: '5 pengajuan',
+              value: '$pendingCount pengajuan',
               valueColor: AppColors.lightOnSurface,
             ),
           ),
           const SizedBox(width: AppSpacing.gutterSm),
           Expanded(
             child: _SetoranSummaryCard(
-              label: 'Selesai Hari Ini',
-              value: '18 setoran',
+              label: 'Total Terverifikasi',
+              value: '$completedCount setoran',
               valueColor: AppColors.lightPrimary,
             ),
           ),
@@ -210,51 +423,74 @@ class _SetoranAdminScreenState extends State<SetoranAdminScreen> {
     );
   }
 
-  Widget _buildDepositList() {
-    switch (_activeFilter) {
-      case _SetoranStatusFilter.menunggu:
-        return Column(
-          children: const <Widget>[
-            _PendingDepositVerifyCard(
-              citizenName: 'Siti Aminah',
-              categorySummary: 'Setor Kardus • Perkiraan 7,5 kg',
-              paymentMethod: 'Metode: Simpan ke Saldo EcoBank',
-              initialWeightText: '7.5',
-              pricePerKg: 3200,
+  Widget _buildDepositList(BuildContext context, List<DepositRecord> deposits) {
+    final List<DepositRecord> filtered = switch (_activeFilter) {
+      _SetoranStatusFilter.menunggu =>
+        deposits.where((item) => item.status == 'Menunggu').toList(),
+      _SetoranStatusFilter.disetujui => deposits
+          .where(
+            (item) => item.status == 'Disetujui' || item.status == 'Berhasil',
+          )
+          .toList(),
+      _SetoranStatusFilter.ditolak =>
+        deposits.where((item) => item.status == 'Ditolak').toList(),
+    };
+
+    if (filtered.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(AppSpacing.gutterXl),
+        decoration: BoxDecoration(
+          color: AppColors.lightSurfaceContainerLowest,
+          borderRadius: AppRadius.borderMd,
+          border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
+          boxShadow: AppShadows.sm,
+        ),
+        child: Column(
+          children: <Widget>[
+            const Icon(
+              Icons.inventory_2_outlined,
+              size: 28,
+              color: AppColors.lightOnSurfaceVariant,
             ),
-            SizedBox(height: AppSpacing.gutterSm),
-            _PendingDepositVerifyCard(
-              citizenName: 'Budi Santoso',
-              categorySummary: 'Setor Kardus • Perkiraan 5,0 kg',
-              paymentMethod: 'Metode: Simpan ke Saldo EcoBank',
-              initialWeightText: '5.0',
-              pricePerKg: 3200,
+            const SizedBox(height: AppSpacing.gutterSm),
+            Text(
+              'Belum ada setoran sampah',
+              textAlign: TextAlign.center,
+              style: AppTypography.titleMd(color: AppColors.lightOnSurface),
+            ),
+            const SizedBox(height: AppSpacing.gutterXs),
+            Text(
+              'Pengajuan setoran sampah dari warga akan tampil di sini.',
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySm(
+                color: AppColors.lightOnSurfaceVariant,
+              ),
             ),
           ],
-        );
-      case _SetoranStatusFilter.disetujui:
-        return const _ResolvedDepositCard(
-          citizenName: 'Budi Santoso',
-          subtitle: 'Setor Plastik & Logam • Aktual 6,4 kg',
-          methodNote: 'Masuk ke Saldo EcoBank • 15 Des 2026',
-          totalAmount: 'Rp 38.400',
-          statusLabel: 'Disetujui',
-          badgeBg: AppColors.successContainer,
-          badgeText: AppColors.onSuccessContainer,
-          amountColor: AppColors.lightPrimary,
-        );
-      case _SetoranStatusFilter.ditolak:
-        return const _ResolvedDepositCard(
-          citizenName: 'Rahmat Hidayat',
-          subtitle: 'Setor Kertas • Perkiraan 3,0 kg',
-          methodNote: 'Alasan: Kertas masih basah dan tercampur residu',
-          totalAmount: 'Rp 0',
-          statusLabel: 'Ditolak',
-          badgeBg: AppColors.lightErrorContainer,
-          badgeText: AppColors.lightOnErrorContainer,
-          amountColor: AppColors.lightOnSurface,
-        );
+        ),
+      );
     }
+
+    return Column(
+      children: List<Widget>.generate(filtered.length, (int index) {
+        final item = filtered[index];
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: index < filtered.length - 1 ? AppSpacing.gutterSm : 0,
+          ),
+          child: _activeFilter == _SetoranStatusFilter.menunggu
+              ? _PendingDepositVerifyCard(
+                  deposit: item,
+                  depositService: _depositService,
+                  onTapPhoto: () => _showDepositDetailDialog(context, item),
+                )
+              : _ResolvedDepositCard(
+                  deposit: item,
+                  onTap: () => _showDepositDetailDialog(context, item),
+                ),
+        );
+      }),
+    );
   }
 }
 
@@ -303,18 +539,14 @@ class _SetoranSummaryCard extends StatelessWidget {
 
 class _PendingDepositVerifyCard extends StatefulWidget {
   const _PendingDepositVerifyCard({
-    required this.citizenName,
-    required this.categorySummary,
-    required this.paymentMethod,
-    required this.initialWeightText,
-    required this.pricePerKg,
+    required this.deposit,
+    required this.depositService,
+    required this.onTapPhoto,
   });
 
-  final String citizenName;
-  final String categorySummary;
-  final String paymentMethod;
-  final String initialWeightText;
-  final int pricePerKg;
+  final DepositRecord deposit;
+  final DepositService depositService;
+  final VoidCallback onTapPhoto;
 
   @override
   State<_PendingDepositVerifyCard> createState() =>
@@ -327,7 +559,9 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
   @override
   void initState() {
     super.initState();
-    _weightController = TextEditingController(text: widget.initialWeightText);
+    _weightController = TextEditingController(
+      text: widget.deposit.beratKg.toString(),
+    );
   }
 
   @override
@@ -336,27 +570,16 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
     super.dispose();
   }
 
-  int get _calculatedTotal {
-    final double kg =
-        double.tryParse(_weightController.text.replaceAll(',', '.')) ?? 0.0;
-    return (kg * widget.pricePerKg).round().clamp(0, 100000000);
-  }
+  double get _actualWeight =>
+      double.tryParse(_weightController.text.replaceAll(',', '.')) ?? 0.0;
 
-  String _formatRupiah(int amount) {
-    final String digits = amount.toString();
-    final StringBuffer buffer = StringBuffer();
-    for (int i = 0; i < digits.length; i++) {
-      final int reverseIdx = digits.length - i;
-      buffer.write(digits[i]);
-      if (reverseIdx > 1 && reverseIdx % 3 == 1) {
-        buffer.write('.');
-      }
-    }
-    return 'Rp $buffer';
-  }
+  int get _calculatedTotal =>
+      (_actualWeight * widget.deposit.hargaPerKg).round().clamp(0, 100000000);
 
   @override
   Widget build(BuildContext context) {
+    final DepositRecord item = widget.deposit;
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.gutterLg),
       decoration: BoxDecoration(
@@ -377,14 +600,14 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      widget.citizenName,
+                      item.userName,
                       style: AppTypography.titleMd(
                         color: AppColors.lightOnSurface,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.gutterXs),
                     Text(
-                      widget.categorySummary,
+                      'Setor ${item.jenisSampah} • Perkiraan ${AppFormatters.formatWeight(item.beratKg)} kg',
                       style: AppTypography.bodySm(
                         color: AppColors.lightOnSurfaceVariant,
                       ),
@@ -401,34 +624,47 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
             ],
           ),
           const SizedBox(height: AppSpacing.gutterMd),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.gutterMd),
-            decoration: BoxDecoration(
-              color: AppColors.lightSurfaceContainerLow,
+          Material(
+            color: AppColors.lightSurfaceContainerLow,
+            borderRadius: AppRadius.borderDefault,
+            child: InkWell(
+              onTap: widget.onTapPhoto,
               borderRadius: AppRadius.borderDefault,
-              border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
-            ),
-            child: Row(
-              children: <Widget>[
-                const Icon(
-                  Icons.photo_camera_outlined,
-                  size: 20,
-                  color: AppColors.lightPrimary,
-                ),
-                const SizedBox(width: AppSpacing.gutterSm),
-                Expanded(
-                  child: Text(
-                    widget.paymentMethod,
-                    style: AppTypography.bodySm(
-                      color: AppColors.lightOnSurfaceVariant,
-                    ),
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.gutterMd),
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.borderDefault,
+                  border: Border.all(
+                    color: AppColors.lightOutlineVariant,
+                    width: 1,
                   ),
                 ),
-                Text(
-                  'Lihat Foto',
-                  style: AppTypography.labelSm(color: AppColors.lightPrimary),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.photo_camera_outlined,
+                      size: 20,
+                      color: AppColors.lightPrimary,
+                    ),
+                    const SizedBox(width: AppSpacing.gutterSm),
+                    Expanded(
+                      child: Text(
+                        item.metodePenerimaan == 'saldo'
+                            ? 'Metode: Simpan ke Saldo EcoBank (Ketuk lihat foto)'
+                            : 'Metode: Pembayaran Tunai (Ketuk lihat foto)',
+                        style: AppTypography.bodySm(
+                          color: AppColors.lightOnSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: AppColors.lightOnSurfaceVariant,
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.gutterMd),
@@ -491,14 +727,14 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: <Widget>[
                     Text(
-                      'Total (${_formatRupiah(widget.pricePerKg)}/kg)',
+                      'Total (${AppFormatters.formatRupiah(item.hargaPerKg)}/kg)',
                       style: AppTypography.bodySm(
                         color: AppColors.lightOnSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.gutterXs),
                     Text(
-                      _formatRupiah(_calculatedTotal),
+                      AppFormatters.formatRupiah(_calculatedTotal),
                       style: AppTypography.metricMd(
                         color: AppColors.lightPrimary,
                       ).copyWith(
@@ -517,7 +753,10 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
             children: <Widget>[
               Expanded(
                 child: FilledButton(
-                  onPressed: () {},
+                  onPressed: () => widget.depositService.updateDepositStatus(
+                    depositId: item.id,
+                    status: 'Ditolak',
+                  ),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.lightErrorContainer,
                     foregroundColor: AppColors.lightOnErrorContainer,
@@ -543,7 +782,12 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
               const SizedBox(width: AppSpacing.gutterSm),
               Expanded(
                 child: FilledButton(
-                  onPressed: () {},
+                  onPressed: () => widget.depositService.updateDepositStatus(
+                    depositId: item.id,
+                    status: 'Disetujui',
+                    actualWeightKg: _actualWeight,
+                    actualTotal: _calculatedTotal,
+                  ),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.lightPrimary,
                     foregroundColor: AppColors.lightOnPrimary,
@@ -576,103 +820,137 @@ class _PendingDepositVerifyCardState extends State<_PendingDepositVerifyCard> {
 
 class _ResolvedDepositCard extends StatelessWidget {
   const _ResolvedDepositCard({
-    required this.citizenName,
-    required this.subtitle,
-    required this.methodNote,
-    required this.totalAmount,
-    required this.statusLabel,
-    required this.badgeBg,
-    required this.badgeText,
-    required this.amountColor,
+    required this.deposit,
+    required this.onTap,
   });
 
-  final String citizenName;
-  final String subtitle;
-  final String methodNote;
-  final String totalAmount;
-  final String statusLabel;
-  final Color badgeBg;
-  final Color badgeText;
-  final Color amountColor;
+  final DepositRecord deposit;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.gutterLg),
-      decoration: BoxDecoration(
-        color: AppColors.lightSurfaceContainerLowest,
+    final bool isRejected = deposit.status == 'Ditolak';
+
+    return Material(
+      color: AppColors.lightSurfaceContainerLowest,
+      borderRadius: AppRadius.borderMd,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: AppRadius.borderMd,
-        border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
-        boxShadow: AppShadows.sm,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.gutterLg),
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.borderMd,
+            border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
+            boxShadow: AppShadows.sm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          deposit.userName,
+                          style: AppTypography.titleMd(
+                            color: AppColors.lightOnSurface,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.gutterXs),
+                        Text(
+                          'Setor ${deposit.jenisSampah} • ${AppFormatters.formatWeight(deposit.beratKg)} kg',
+                          style: AppTypography.bodySm(
+                            color: AppColors.lightOnSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.gutterSm),
+                  AdminStatusBadge(
+                    label: deposit.status,
+                    backgroundColor: isRejected
+                        ? AppColors.lightErrorContainer
+                        : AppColors.successContainer,
+                    textColor: isRejected
+                        ? AppColors.lightOnErrorContainer
+                        : AppColors.onSuccessContainer,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.gutterMd),
+              Container(
+                padding: const EdgeInsets.only(top: AppSpacing.gutterXs),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: AppColors.lightOutlineVariant,
+                      width: 1,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Text(
-                      citizenName,
-                      style: AppTypography.titleMd(
-                        color: AppColors.lightOnSurface,
+                    Expanded(
+                      child: Text(
+                        '${deposit.metodePenerimaan == 'saldo' ? 'Masuk ke Saldo EcoBank' : 'Pembayaran Tunai'} • ${AppFormatters.formatDate(deposit.tanggal ?? deposit.createdAt)}',
+                        style: AppTypography.bodySm(
+                          color: AppColors.lightOnSurfaceVariant,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.gutterXs),
+                    const SizedBox(width: AppSpacing.gutterSm),
                     Text(
-                      subtitle,
-                      style: AppTypography.bodySm(
-                        color: AppColors.lightOnSurfaceVariant,
+                      isRejected
+                          ? 'Rp 0'
+                          : AppFormatters.formatRupiah(deposit.totalNilai),
+                      style: AppTypography.metricMd(
+                        color: isRejected
+                            ? AppColors.lightOnSurface
+                            : AppColors.lightPrimary,
+                      ).copyWith(
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.gutterSm),
-              AdminStatusBadge(
-                label: statusLabel,
-                backgroundColor: badgeBg,
-                textColor: badgeText,
-              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.gutterMd),
-          Container(
-            padding: const EdgeInsets.only(top: AppSpacing.gutterXs),
-            decoration: const BoxDecoration(
-              border: Border(
-                top: BorderSide(color: AppColors.lightOutlineVariant, width: 1),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    methodNote,
-                    style: AppTypography.bodySm(
-                      color: AppColors.lightOnSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.gutterSm),
-                Text(
-                  totalAmount,
-                  style: AppTypography.metricMd(color: amountColor).copyWith(
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: <Widget>[
+        Text(
+          label,
+          style: AppTypography.bodySm(color: AppColors.lightOnSurfaceVariant),
+        ),
+        Text(
+          value,
+          style: AppTypography.titleMd(color: AppColors.lightOnSurface),
+        ),
+      ],
     );
   }
 }

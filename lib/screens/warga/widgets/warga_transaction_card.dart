@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../services/deposit_service.dart';
 import '../../../theme/app_theme.dart';
+import '../../../utils/formatters.dart';
 
 /// Model item transaksi / mutasi saldo Warga EcoBank.
 @immutable
@@ -30,6 +32,66 @@ class WargaTransactionItem {
   final Color badgeBg;
   final Color badgeText;
   final String filterType;
+
+  /// Mengubah [DepositRecord] dari Cloud Firestore menjadi kartu transaksi Warga.
+  factory WargaTransactionItem.fromDeposit(
+    DepositRecord deposit, {
+    bool isMutationView = false,
+  }) {
+    final bool isPending = deposit.status == 'Menunggu';
+    final bool isRejected = deposit.status == 'Ditolak';
+    final String dateText = AppFormatters.formatDate(
+      deposit.tanggal ?? deposit.createdAt,
+    );
+    final String weightText = AppFormatters.formatWeight(deposit.beratKg);
+    final bool isSaldoMethod = deposit.metodePenerimaan == 'saldo';
+
+    final String amountText = isPending
+        ? 'Est. ${AppFormatters.formatRupiah(deposit.totalNilai)}'
+        : (isSaldoMethod
+            ? '+${AppFormatters.formatRupiah(deposit.totalNilai)}'
+            : AppFormatters.formatRupiah(deposit.totalNilai));
+
+    return WargaTransactionItem(
+      title: isMutationView
+          ? 'Saldo Masuk • ${deposit.jenisSampah}'
+          : 'Setor ${deposit.jenisSampah}',
+      subtitle: isMutationView
+          ? '$dateText • $weightText kg'
+          : '$dateText • $weightText kg (${isSaldoMethod ? 'Saldo' : 'Tunai'})',
+      amount: amountText,
+      status: deposit.status,
+      icon: isPending
+          ? Icons.hourglass_top
+          : (isRejected
+              ? Icons.error_outline
+              : (isMutationView ? Icons.south_west : Icons.recycling)),
+      iconBg: isPending
+          ? AppColors.warningContainer
+          : (isRejected
+              ? AppColors.lightErrorContainer
+              : AppColors.successContainer),
+      iconColor: isPending
+          ? AppColors.onWarningContainer
+          : (isRejected
+              ? AppColors.lightOnErrorContainer
+              : AppColors.onSuccessContainer),
+      amountColor: (isPending || isRejected)
+          ? AppColors.lightOnSurface
+          : AppColors.lightPrimary,
+      badgeBg: isPending
+          ? AppColors.warningContainer
+          : (isRejected
+              ? AppColors.lightErrorContainer
+              : AppColors.successContainer),
+      badgeText: isPending
+          ? AppColors.onWarningContainer
+          : (isRejected
+              ? AppColors.lightOnErrorContainer
+              : AppColors.onSuccessContainer),
+      filterType: isSaldoMethod ? 'saldo' : 'setoran',
+    );
+  }
 }
 
 /// Kartu item transaksi / mutasi saldo sesuai `dashboard_warga.html`,

@@ -215,7 +215,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           keyboardType: TextInputType.emailAddress,
           style: AppTypography.bodyMd(color: AppColors.lightOnSurface),
           decoration: _inputDecoration(
-            hintText: 'pengelola@ecobank.id',
+            hintText: 'Masukkan email pengelola',
           ),
         ),
       ],

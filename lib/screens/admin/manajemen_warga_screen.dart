@@ -1,10 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/auth_service.dart';
+import '../../services/deposit_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import 'widgets/admin_bottom_nav.dart';
 import 'widgets/admin_shared_widgets.dart';
 
-/// Halaman Manajemen Warga Admin sesuai referensi `design_ref/manajemen_warga.html`.
+/// Halaman Manajemen Warga Admin dengan daftar real-time dari Cloud Firestore.
 class ManajemenWargaScreen extends StatefulWidget {
   const ManajemenWargaScreen({
     super.key,
@@ -20,67 +26,10 @@ class ManajemenWargaScreen extends StatefulWidget {
 }
 
 class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
+  final AuthService _authService = const AuthService();
+  final DepositService _depositService = const DepositService();
   final TextEditingController _searchController = TextEditingController();
   String _activeStatus = 'all';
-
-  static const List<({String id, String label})> _filters = [
-    (id: 'all', label: 'Semua (184)'),
-    (id: 'aktif', label: 'Aktif'),
-    (id: 'nonaktif', label: 'Nonaktif'),
-  ];
-
-  static const List<
-      ({
-        String initials,
-        String name,
-        String phoneAndRt,
-        String searchKey,
-        String status,
-        bool isActive,
-        String totalDeposit,
-        String balance,
-      })> _citizens = [
-    (
-      initials: 'BS',
-      name: 'Budi Santoso',
-      phoneAndRt: '0812-3456-7890 • RT 04/02',
-      searchKey: 'budi santoso 081234567890',
-      status: 'Aktif',
-      isActive: true,
-      totalDeposit: '42,5 kg',
-      balance: 'Rp 245.500',
-    ),
-    (
-      initials: 'SA',
-      name: 'Siti Aminah',
-      phoneAndRt: '0856-9876-5432 • RT 01/02',
-      searchKey: 'siti aminah 085698765432',
-      status: 'Aktif',
-      isActive: true,
-      totalDeposit: '31,8 kg',
-      balance: 'Rp 144.500',
-    ),
-    (
-      initials: 'AW',
-      name: 'Agus Wijaya',
-      phoneAndRt: '0813-4455-6677 • RT 03/02',
-      searchKey: 'agus wijaya 081344556677',
-      status: 'Aktif',
-      isActive: true,
-      totalDeposit: '19,2 kg',
-      balance: 'Rp 75.000',
-    ),
-    (
-      initials: 'RH',
-      name: 'Rahmat Hidayat',
-      phoneAndRt: '0878-1122-3344 • RT 05/02',
-      searchKey: 'rahmat hidayat 087811223344',
-      status: 'Nonaktif',
-      isActive: false,
-      totalDeposit: '4,0 kg',
-      balance: 'Rp 0',
-    ),
-  ];
 
   @override
   void dispose() {
@@ -88,32 +37,378 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
     super.dispose();
   }
 
-  List<
-      ({
-        String initials,
-        String name,
-        String phoneAndRt,
-        String searchKey,
-        String status,
-        bool isActive,
-        String totalDeposit,
-        String balance,
-      })> get _filteredCitizens {
+  List<UserProfile> _filterCitizens(List<UserProfile> citizens) {
     final String query = _searchController.text.trim().toLowerCase();
-    return _citizens.where((item) {
+    return citizens.where((item) {
+      final bool isActive = item.status.toLowerCase() != 'nonaktif';
       final bool matchStatus =
           _activeStatus == 'all' ||
-          (_activeStatus == 'aktif' && item.isActive) ||
-          (_activeStatus == 'nonaktif' && !item.isActive);
-      final bool matchQuery = query.isEmpty || item.searchKey.contains(query);
+          (_activeStatus == 'aktif' && isActive) ||
+          (_activeStatus == 'nonaktif' && !isActive);
+      final String searchKey =
+          '${item.nama} ${item.email} ${item.telepon}'.toLowerCase();
+      final bool matchQuery = query.isEmpty || searchKey.contains(query);
       return matchStatus && matchQuery;
     }).toList();
   }
 
+  /// Dialog untuk menambahkan warga baru sekaligus membuatkan akun login (email & password)
+  /// tanpa mengganti sesi login Admin yang sedang aktif.
+  void _showAddCitizenDialog() {
+    final TextEditingController nameCtrl = TextEditingController();
+    final TextEditingController emailCtrl = TextEditingController();
+    final TextEditingController passwordCtrl = TextEditingController();
+    final TextEditingController phoneCtrl = TextEditingController();
+    final TextEditingController addressCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        bool isSaving = false;
+        bool obscurePassword = true;
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('Tambah Warga Baru'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Lengkap *',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Email *',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: passwordCtrl,
+                      obscureText: obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: 'Kata Sandi * (min. 6 karakter)',
+                        suffixIcon: IconButton(
+                          onPressed: () => setDialogState(() {
+                            obscurePassword = !obscurePassword;
+                          }),
+                          icon: Icon(
+                            obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Nomor Telepon *',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: addressCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat (opsional)',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final String nama = nameCtrl.text.trim();
+                          final String email = emailCtrl.text.trim();
+                          final String password = passwordCtrl.text;
+                          final String telepon = phoneCtrl.text.trim();
+                          final String alamat = addressCtrl.text.trim();
+
+                          if (nama.isEmpty ||
+                              email.isEmpty ||
+                              password.length < 6 ||
+                              telepon.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Nama, email, kata sandi (min. 6 karakter), dan nomor telepon wajib diisi.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+
+                          setDialogState(() => isSaving = true);
+                          FirebaseApp? secondaryApp;
+                          try {
+                            secondaryApp = await Firebase.initializeApp(
+                              name: 'AdminCreateUser_${DateTime.now().millisecondsSinceEpoch}',
+                              options: Firebase.app().options,
+                            );
+                            final FirebaseAuth secondaryAuth =
+                                FirebaseAuth.instanceFor(app: secondaryApp);
+                            final UserCredential credential = await secondaryAuth
+                                .createUserWithEmailAndPassword(
+                                  email: email,
+                                  password: password,
+                                );
+                            final User? newUser = credential.user;
+                            if (newUser != null) {
+                              await newUser.updateDisplayName(nama);
+                              await FirebaseFirestore.instance
+                                  .collection(AuthService.usersCollection)
+                                  .doc(newUser.uid)
+                                  .set(<String, dynamic>{
+                                    'uid': newUser.uid,
+                                    'nama': nama,
+                                    'email': email,
+                                    'telepon': telepon,
+                                    'alamat': alamat,
+                                    'role': 'citizen',
+                                    'status': 'Aktif',
+                                    'saldo': 0,
+                                    'createdAt': FieldValue.serverTimestamp(),
+                                  });
+                            }
+                            await secondaryAuth.signOut();
+                            if (!mounted) return;
+                            Navigator.of(dialogContext).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Akun warga "$nama" berhasil dibuat dan siap login.',
+                                ),
+                              ),
+                            );
+                          } on FirebaseAuthException catch (e) {
+                            setDialogState(() => isSaving = false);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  e.code == 'email-already-in-use'
+                                      ? 'Email sudah terdaftar.'
+                                      : 'Gagal membuat akun: ${e.message}',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            setDialogState(() => isSaving = false);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Gagal menambahkan warga: $e'),
+                              ),
+                            );
+                          } finally {
+                            await secondaryApp?.delete();
+                          }
+                        },
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Simpan'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Bottom sheet detail lengkap warga + tombol Ubah Status (Aktif/Nonaktif) & Hapus.
+  void _showCitizenDetailSheet(UserProfile citizen, double totalKg) {
+    final bool isActive = citizen.status.toLowerCase() != 'nonaktif';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.lightSurfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              AppSpacing.gutterMd,
+              AppSpacing.pageMargin,
+              AppSpacing.gutterXl,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.lightOutlineVariant,
+                      borderRadius: AppRadius.borderFull,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.gutterMd),
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isActive
+                            ? AppColors.lightPrimaryContainer
+                            : AppColors.lightSurfaceContainerLow,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        AppFormatters.initials(citizen.nama),
+                        style: AppTypography.titleMd(
+                          color: isActive
+                              ? AppColors.lightOnPrimaryContainer
+                              : AppColors.lightOnSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.gutterMd),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            citizen.nama,
+                            style: AppTypography.headlineMd(
+                              color: AppColors.lightOnSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            citizen.email.isNotEmpty
+                                ? citizen.email
+                                : 'Tidak ada email',
+                            style: AppTypography.bodySm(
+                              color: AppColors.lightOnSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AdminStatusBadge(
+                      label: isActive ? 'Aktif' : 'Nonaktif',
+                      backgroundColor: isActive
+                          ? AppColors.successContainer
+                          : AppColors.lightErrorContainer,
+                      textColor: isActive
+                          ? AppColors.onSuccessContainer
+                          : AppColors.lightOnErrorContainer,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.gutterLg),
+                _DetailRow(
+                  label: 'Telepon',
+                  value: citizen.telepon.isNotEmpty ? citizen.telepon : '-',
+                ),
+                const SizedBox(height: 8),
+                _DetailRow(
+                  label: 'Alamat',
+                  value: citizen.alamat.isNotEmpty ? citizen.alamat : '-',
+                ),
+                const SizedBox(height: 8),
+                _DetailRow(
+                  label: 'Total Setoran',
+                  value: '${AppFormatters.formatWeight(totalKg)} kg',
+                ),
+                const SizedBox(height: 8),
+                _DetailRow(
+                  label: 'Saldo EcoBank',
+                  value: AppFormatters.formatRupiah(citizen.saldo),
+                ),
+                const SizedBox(height: AppSpacing.gutterLg),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final String nextStatus =
+                              isActive ? 'Nonaktif' : 'Aktif';
+                          await FirebaseFirestore.instance
+                              .collection(AuthService.usersCollection)
+                              .doc(citizen.uid)
+                              .update(<String, dynamic>{'status': nextStatus});
+                          if (!mounted) return;
+                          Navigator.of(sheetContext).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Status ${citizen.nama} diubah menjadi $nextStatus.',
+                              ),
+                            ),
+                          );
+                        },
+                        child: Text(isActive ? 'Nonaktifkan' : 'Aktifkan'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.gutterSm),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () async {
+                          await FirebaseFirestore.instance
+                              .collection(AuthService.usersCollection)
+                              .doc(citizen.uid)
+                              .delete();
+                          if (!mounted) return;
+                          Navigator.of(sheetContext).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Data warga ${citizen.nama} dihapus.',
+                              ),
+                            ),
+                          );
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.lightErrorContainer,
+                          foregroundColor: AppColors.lightOnErrorContainer,
+                        ),
+                        child: const Text('Hapus'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final citizens = _filteredCitizens;
-
     return Scaffold(
       backgroundColor: AppColors.lightSurface,
       bottomNavigationBar: widget.showBottomNav
@@ -124,58 +419,109 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
           : null,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppSpacing.mobileViewportWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _buildHeader(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.pageMargin,
+        child: StreamBuilder<List<UserProfile>>(
+          stream: _authService.watchCitizens(),
+          builder: (
+            BuildContext context,
+            AsyncSnapshot<List<UserProfile>> citizensSnapshot,
+          ) {
+            final List<UserProfile> allCitizens =
+                citizensSnapshot.data ?? const <UserProfile>[];
+            final List<UserProfile> filteredCitizens =
+                _filterCitizens(allCitizens);
+
+            return StreamBuilder<List<DepositRecord>>(
+              stream: _depositService.watchDeposits(),
+              builder: (
+                BuildContext context,
+                AsyncSnapshot<List<DepositRecord>> depositsSnapshot,
+              ) {
+                final List<DepositRecord> deposits =
+                    depositsSnapshot.data ?? const <DepositRecord>[];
+                final Map<String, double> weightByUser = <String, double>{};
+                for (final deposit in deposits) {
+                  weightByUser.update(
+                    deposit.userId,
+                    (double current) => current + deposit.beratKg,
+                    ifAbsent: () => deposit.beratKg,
+                  );
+                }
+
+                return SingleChildScrollView(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AppSpacing.mobileViewportWidth,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildSearchBar(),
-                          const SizedBox(height: AppSpacing.gutterLg),
-                          _buildStatusFilters(),
-                          const SizedBox(height: AppSpacing.gutterLg),
-                          Column(
-                            children: List<Widget>.generate(citizens.length, (
-                              int index,
-                            ) {
-                              final item = citizens[index];
-                              return Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: index < citizens.length - 1
-                                      ? AppSpacing.gutterSm
-                                      : 0,
-                                ),
-                                child: _CitizenCard(item: item),
-                              );
-                            }),
-                          ),
-                        ],
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AppSpacing.section,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            _buildHeader(allCitizens.length),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.pageMargin,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  _buildSearchBar(),
+                                  const SizedBox(height: AppSpacing.gutterLg),
+                                  _buildStatusFilters(allCitizens.length),
+                                  const SizedBox(height: AppSpacing.gutterLg),
+                                  if (filteredCitizens.isEmpty)
+                                    _buildEmptyState()
+                                  else
+                                    Column(
+                                      children: List<Widget>.generate(
+                                        filteredCitizens.length,
+                                        (int index) {
+                                          final citizen =
+                                              filteredCitizens[index];
+                                          final double totalKg =
+                                              weightByUser[citizen.uid] ?? 0.0;
+                                          return Padding(
+                                            padding: EdgeInsets.only(
+                                              bottom: index <
+                                                      filteredCitizens.length -
+                                                          1
+                                                  ? AppSpacing.gutterSm
+                                                  : 0,
+                                            ),
+                                            child: _CitizenCard(
+                                              citizen: citizen,
+                                              totalKg: totalKg,
+                                              onTap: () =>
+                                                  _showCitizenDetailSheet(
+                                                citizen,
+                                                totalKg,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(int totalCitizens) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
@@ -205,7 +551,7 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
                   ],
                 ),
                 Text(
-                  '184 warga terdaftar di Unit Melati 04',
+                  '$totalCitizens warga terdaftar',
                   style: AppTypography.bodySm(
                     color: AppColors.lightOnSurfaceVariant,
                   ),
@@ -223,7 +569,7 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
               boxShadow: AppShadows.sm,
             ),
             child: IconButton(
-              onPressed: () {},
+              onPressed: _showAddCitizenDialog,
               padding: EdgeInsets.zero,
               tooltip: 'Tambah warga baru',
               icon: const Icon(
@@ -258,7 +604,7 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
         onChanged: (_) => setState(() {}),
         style: AppTypography.bodyMd(color: AppColors.lightOnSurface),
         decoration: InputDecoration(
-          hintText: 'Cari nama atau nomor telepon warga...',
+          hintText: 'Cari nama, email, atau nomor telepon...',
           hintStyle: AppTypography.bodyMd(
             color: AppColors.lightOnSurfaceVariant,
           ),
@@ -291,17 +637,23 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
     );
   }
 
-  Widget _buildStatusFilters() {
+  Widget _buildStatusFilters(int totalCitizens) {
+    final List<({String id, String label})> filters = [
+      (id: 'all', label: 'Semua ($totalCitizens)'),
+      (id: 'aktif', label: 'Aktif'),
+      (id: 'nonaktif', label: 'Nonaktif'),
+    ];
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.only(bottom: AppSpacing.gutterXs),
       child: Row(
-        children: List<Widget>.generate(_filters.length, (int index) {
-          final filter = _filters[index];
+        children: List<Widget>.generate(filters.length, (int index) {
+          final filter = filters[index];
           final bool isActive = _activeStatus == filter.id;
           return Padding(
             padding: EdgeInsets.only(
-              right: index < _filters.length - 1 ? AppSpacing.gutterSm : 0,
+              right: index < filters.length - 1 ? AppSpacing.gutterSm : 0,
             ),
             child: InkWell(
               onTap: () => setState(() {
@@ -340,170 +692,236 @@ class _ManajemenWargaScreenState extends State<ManajemenWargaScreen> {
       ),
     );
   }
+
+  Widget _buildEmptyState() {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.gutterXl),
+      decoration: BoxDecoration(
+        color: AppColors.lightSurfaceContainerLowest,
+        borderRadius: AppRadius.borderMd,
+        border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
+        boxShadow: AppShadows.sm,
+      ),
+      child: Column(
+        children: <Widget>[
+          const Icon(
+            Icons.group_outlined,
+            size: 28,
+            color: AppColors.lightOnSurfaceVariant,
+          ),
+          const SizedBox(height: AppSpacing.gutterSm),
+          Text(
+            'Belum ada warga terdaftar',
+            textAlign: TextAlign.center,
+            style: AppTypography.titleMd(color: AppColors.lightOnSurface),
+          ),
+          const SizedBox(height: AppSpacing.gutterXs),
+          Text(
+            'Warga yang mendaftar akan muncul di daftar ini.',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySm(color: AppColors.lightOnSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CitizenCard extends StatelessWidget {
-  const _CitizenCard({required this.item});
+  const _CitizenCard({
+    required this.citizen,
+    required this.totalKg,
+    required this.onTap,
+  });
 
-  final ({
-    String initials,
-    String name,
-    String phoneAndRt,
-    String searchKey,
-    String status,
-    bool isActive,
-    String totalDeposit,
-    String balance,
-  }) item;
+  final UserProfile citizen;
+  final double totalKg;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () {},
+    final bool isActive = citizen.status.toLowerCase() != 'nonaktif';
+    final String subtitle = citizen.telepon.isNotEmpty
+        ? citizen.telepon
+        : citizen.email;
+
+    return Material(
+      color: AppColors.lightSurfaceContainerLowest,
       borderRadius: AppRadius.borderMd,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.gutterMd),
-        decoration: BoxDecoration(
-          color: AppColors.lightSurfaceContainerLowest,
-          borderRadius: AppRadius.borderMd,
-          border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
-          boxShadow: AppShadows.sm,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
-                Expanded(
-                  child: Row(
-                    children: <Widget>[
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: item.isActive
-                              ? AppColors.lightPrimaryContainer
-                              : AppColors.lightSurfaceContainerLow,
-                          border: Border.all(
-                            color: AppColors.lightOutlineVariant,
-                            width: 1,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          item.initials,
-                          style: AppTypography.titleMd(
-                            color: item.isActive
-                                ? AppColors.lightOnPrimaryContainer
-                                : AppColors.lightOnSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              item.name,
-                              style: AppTypography.titleMd(
-                                color: AppColors.lightOnSurface,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.gutterXs),
-                            Text(
-                              item.phoneAndRt,
-                              style: AppTypography.bodySm(
-                                color: AppColors.lightOnSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.gutterSm),
-                AdminStatusBadge(
-                  label: item.status,
-                  backgroundColor: item.isActive
-                      ? AppColors.successContainer
-                      : AppColors.lightErrorContainer,
-                  textColor: item.isActive
-                      ? AppColors.onSuccessContainer
-                      : AppColors.lightOnErrorContainer,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.gutterSm),
-            Container(
-              padding: const EdgeInsets.only(top: AppSpacing.gutterXs),
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: AppColors.lightOutlineVariant,
-                    width: 1,
-                  ),
-                ),
-              ),
-              child: Row(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.borderMd,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.gutterMd),
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.borderMd,
+            border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
+            boxShadow: AppShadows.sm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: <Widget>[
-                        Text(
-                          'Total Setoran',
-                          style: AppTypography.bodySm(
-                            color: AppColors.lightOnSurfaceVariant,
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isActive
+                                ? AppColors.lightPrimaryContainer
+                                : AppColors.lightSurfaceContainerLow,
+                            border: Border.all(
+                              color: AppColors.lightOutlineVariant,
+                              width: 1,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            AppFormatters.initials(citizen.nama),
+                            style: AppTypography.titleMd(
+                              color: isActive
+                                  ? AppColors.lightOnPrimaryContainer
+                                  : AppColors.lightOnSurfaceVariant,
+                            ),
                           ),
                         ),
-                        Text(
-                          item.totalDeposit,
-                          style: AppTypography.metricSm(
-                            color: AppColors.lightOnSurface,
-                          ).copyWith(
-                            fontFeatures: const <FontFeature>[
-                              FontFeature.tabularFigures(),
+                        const SizedBox(width: AppSpacing.gutterMd),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                citizen.nama,
+                                style: AppTypography.titleMd(
+                                  color: AppColors.lightOnSurface,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.gutterXs),
+                              Text(
+                                subtitle,
+                                style: AppTypography.bodySm(
+                                  color: AppColors.lightOnSurfaceVariant,
+                                ),
+                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: <Widget>[
-                        Text(
-                          'Saldo EcoBank',
-                          style: AppTypography.bodySm(
-                            color: AppColors.lightOnSurfaceVariant,
-                          ),
-                        ),
-                        Text(
-                          item.balance,
-                          style: AppTypography.metricSm(
-                            color: item.isActive
-                                ? AppColors.lightPrimary
-                                : AppColors.lightOnSurface,
-                          ).copyWith(
-                            fontFeatures: const <FontFeature>[
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(width: AppSpacing.gutterSm),
+                  AdminStatusBadge(
+                    label: isActive ? 'Aktif' : 'Nonaktif',
+                    backgroundColor: isActive
+                        ? AppColors.successContainer
+                        : AppColors.lightErrorContainer,
+                    textColor: isActive
+                        ? AppColors.onSuccessContainer
+                        : AppColors.lightOnErrorContainer,
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.gutterSm),
+              Container(
+                padding: const EdgeInsets.only(top: AppSpacing.gutterXs),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: AppColors.lightOutlineVariant,
+                      width: 1,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Total Setoran',
+                            style: AppTypography.bodySm(
+                              color: AppColors.lightOnSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            '${AppFormatters.formatWeight(totalKg)} kg',
+                            style: AppTypography.metricSm(
+                              color: AppColors.lightOnSurface,
+                            ).copyWith(
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          Text(
+                            'Saldo EcoBank',
+                            style: AppTypography.bodySm(
+                              color: AppColors.lightOnSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            AppFormatters.formatRupiah(citizen.saldo),
+                            style: AppTypography.metricSm(
+                              color: isActive
+                                  ? AppColors.lightPrimary
+                                  : AppColors.lightOnSurface,
+                            ).copyWith(
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: <Widget>[
+        Text(
+          label,
+          style: AppTypography.bodySm(color: AppColors.lightOnSurfaceVariant),
+        ),
+        const SizedBox(width: AppSpacing.gutterMd),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: AppTypography.titleMd(color: AppColors.lightOnSurface),
+          ),
+        ),
+      ],
     );
   }
 }

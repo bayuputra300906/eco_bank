@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'form_setor_screen.dart';
 import 'widgets/warga_bottom_nav.dart';
 
 /// Halaman Kategori Sampah Warga sesuai referensi `design_ref/kategori_sampah.html`.
@@ -86,9 +87,9 @@ class KategoriSampahScreen extends StatelessWidget {
                         children: <Widget>[
                           _buildInfoBanner(),
                           const SizedBox(height: AppSpacing.gutterLg),
-                          _buildCategoryList(),
+                          _buildCategoryList(context),
                           const SizedBox(height: AppSpacing.gutterLg),
-                          _buildPrimaryCta(),
+                          _buildPrimaryCta(context),
                         ],
                       ),
                     ),
@@ -155,7 +156,7 @@ class KategoriSampahScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCategoryList() {
+  Widget _buildCategoryList(BuildContext context) {
     return Column(
       children: List<Widget>.generate(_categories.length, (int index) {
         final item = _categories[index];
@@ -164,7 +165,13 @@ class KategoriSampahScreen extends StatelessWidget {
             bottom: index < _categories.length - 1 ? AppSpacing.gutterSm : 0,
           ),
           child: InkWell(
-            onTap: () {},
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => FormSetorScreen(initialCategoryName: item.name),
+                ),
+              );
+            },
             borderRadius: AppRadius.borderMd,
             child: Container(
               padding: const EdgeInsets.all(AppSpacing.gutterLg),
@@ -253,7 +260,7 @@ class KategoriSampahScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildPrimaryCta() {
+  Widget _buildPrimaryCta(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.gutterSm),
       child: SizedBox(
@@ -264,7 +271,13 @@ class KategoriSampahScreen extends StatelessWidget {
             boxShadow: AppShadows.sm,
           ),
           child: FilledButton(
-            onPressed: () {},
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const FormSetorScreen(),
+                ),
+              );
+            },
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.lightPrimary,
               foregroundColor: AppColors.lightOnPrimary,

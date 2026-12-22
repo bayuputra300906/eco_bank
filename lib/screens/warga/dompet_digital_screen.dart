@@ -1,10 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/auth_service.dart';
+import '../../services/deposit_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import 'widgets/warga_bottom_nav.dart';
+import 'widgets/warga_empty_state.dart';
 import 'widgets/warga_transaction_card.dart';
 
-/// Halaman Dompet Digital Warga sesuai referensi `design_ref/dompet_digital.html`.
+/// Halaman Dompet Digital Warga dengan data saldo & mutasi real-time dari Firestore.
 class DompetDigitalScreen extends StatefulWidget {
   const DompetDigitalScreen({
     super.key,
@@ -20,6 +26,8 @@ class DompetDigitalScreen extends StatefulWidget {
 }
 
 class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
+  final AuthService _authService = const AuthService();
+  final DepositService _depositService = const DepositService();
   bool _isBalanceVisible = true;
   String _activeFilter = 'all';
 
@@ -29,70 +37,376 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
     (id: 'out', label: 'Uang Keluar'),
   ];
 
-  static const List<WargaTransactionItem> _mutations = [
-    WargaTransactionItem(
-      title: 'Setor Plastik & Logam',
-      subtitle: '15 Des 2026 • Saldo masuk',
-      amount: '+Rp 38.400',
-      status: 'Berhasil',
-      icon: Icons.south_west,
-      iconBg: AppColors.successContainer,
-      iconColor: AppColors.onSuccessContainer,
-      amountColor: AppColors.lightPrimary,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-      filterType: 'in',
-    ),
-    WargaTransactionItem(
-      title: 'Transfer Bank BCA',
-      subtitle: '12 Des 2026 • 14:20 WIB',
-      amount: '-Rp 50.000',
-      status: 'Berhasil',
-      icon: Icons.account_balance_outlined,
-      iconBg: AppColors.lightSurfaceContainerLow,
-      iconColor: AppColors.lightOnSurface,
-      amountColor: AppColors.lightOnSurface,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-      filterType: 'out',
-    ),
-    WargaTransactionItem(
-      title: 'Setor Kardus & Kertas',
-      subtitle: '08 Des 2026 • Saldo masuk',
-      amount: '+Rp 28.700',
-      status: 'Berhasil',
-      icon: Icons.south_west,
-      iconBg: AppColors.successContainer,
-      iconColor: AppColors.onSuccessContainer,
-      amountColor: AppColors.lightPrimary,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-      filterType: 'in',
-    ),
-    WargaTransactionItem(
-      title: 'Tarik Tunai',
-      subtitle: '02 Des 2026 • Unit Melati 04',
-      amount: '-Rp 86.500',
-      status: 'Berhasil',
-      icon: Icons.payments_outlined,
-      iconBg: AppColors.lightSurfaceContainerLow,
-      iconColor: AppColors.lightOnSurface,
-      amountColor: AppColors.lightOnSurface,
-      badgeBg: AppColors.successContainer,
-      badgeText: AppColors.onSuccessContainer,
-      filterType: 'out',
-    ),
-  ];
-
-  List<WargaTransactionItem> get _filteredMutations {
-    if (_activeFilter == 'all') return _mutations;
-    return _mutations
-        .where((item) => item.filterType == _activeFilter)
+  List<WargaTransactionItem> _buildFilteredMutations(
+    List<DepositRecord> deposits,
+  ) {
+    final List<WargaTransactionItem> inMutations = deposits
+        .where((item) => item.metodePenerimaan == 'saldo')
+        .map(
+          (item) => WargaTransactionItem.fromDeposit(
+            item,
+            isMutationView: true,
+          ),
+        )
         .toList();
+
+    if (_activeFilter == 'out') {
+      return const <WargaTransactionItem>[];
+    }
+    return inMutations;
+  }
+
+  /// Dialog untuk menambah / mengedit Rekening Bank di Firestore (users/{uid})
+  void _showBankAccountDialog(
+    BuildContext context, {
+    String currentBank = '',
+    String currentNumber = '',
+    String currentOwner = '',
+  }) {
+    final TextEditingController bankCtrl =
+        TextEditingController(text: currentBank);
+    final TextEditingController numberCtrl =
+        TextEditingController(text: currentNumber);
+    final TextEditingController ownerCtrl =
+        TextEditingController(text: currentOwner);
+
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        bool isSaving = false;
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setStateDialog) {
+            return AlertDialog(
+              title: const Text('Rekening Bank Tersimpan'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextField(
+                      controller: bankCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Bank / E-Wallet (cth: BRI, DANA)',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: numberCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Nomor Rekening / HP',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: ownerCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Pemilik Rekening',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final User? user = FirebaseAuth.instance.currentUser;
+                          if (user == null) return;
+                          if (bankCtrl.text.trim().isEmpty ||
+                              numberCtrl.text.trim().isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Nama bank dan nomor rekening wajib diisi.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          setStateDialog(() => isSaving = true);
+                          try {
+                            await FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(user.uid)
+                                .set(
+                              <String, dynamic>{
+                                'rekeningBank': <String, String>{
+                                  'bank': bankCtrl.text.trim(),
+                                  'nomor': numberCtrl.text.trim(),
+                                  'atasNama': ownerCtrl.text.trim(),
+                                },
+                              },
+                              SetOptions(merge: true),
+                            );
+                            if (!context.mounted) return;
+                            Navigator.of(dialogContext).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Rekening bank berhasil disimpan.',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            setStateDialog(() => isSaving = false);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Gagal menyimpan rekening: $e'),
+                              ),
+                            );
+                          }
+                        },
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Simpan'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Dialog untuk Tarik Tunai
+  void _showTarikTunaiDialog(BuildContext context, int saldo) {
+    final TextEditingController amountCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Tarik Tunai'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Saldo tersedia: ${AppFormatters.formatRupiah(saldo)}',
+                style: AppTypography.bodySm(
+                  color: AppColors.lightOnSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nominal Tarik Tunai (Rp)',
+                  hintText: 'Contoh: 5000',
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final int? nominal = int.tryParse(amountCtrl.text.trim());
+                if (nominal == null || nominal <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Masukkan nominal yang valid.'),
+                    ),
+                  );
+                  return;
+                }
+                if (nominal > saldo) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Nominal melebihi saldo tersedia.'),
+                    ),
+                  );
+                  return;
+                }
+                final User? user = FirebaseAuth.instance.currentUser;
+                if (user == null) return;
+                try {
+                  final String userName =
+                      user.displayName ?? user.email ?? 'Warga EcoBank';
+
+                  // 1. Potong saldo warga
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user.uid)
+                      .set(
+                    <String, dynamic>{
+                      'saldo': FieldValue.increment(-nominal),
+                    },
+                    SetOptions(merge: true),
+                  );
+
+                  // 2. Catat permintaan ke koleksi 'penarikan' agar muncul di Admin
+                  await FirebaseFirestore.instance.collection('penarikan').add(
+                    <String, dynamic>{
+                      'userId': user.uid,
+                      'userName': userName,
+                      'jumlah': nominal,
+                      'metode': 'tunai',
+                      'status': 'Menunggu',
+                      'createdAt': FieldValue.serverTimestamp(),
+                    },
+                  );
+
+                  if (!context.mounted) return;
+                  Navigator.of(dialogContext).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Penarikan tunai ${AppFormatters.formatRupiah(nominal)} berhasil diajukan.',
+                      ),
+                    ),
+                  );
+                } catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Gagal memproses penarikan: $e')),
+                  );
+                }
+              },
+              child: const Text('Tarik Saldo'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Dialog untuk Transfer Bank
+  void _showTransferBankDialog(
+    BuildContext context,
+    int saldo,
+    Map<String, dynamic>? savedBank,
+  ) {
+    final String bankName = (savedBank?['bank'] ?? '').toString();
+    final String bankNumber = (savedBank?['nomor'] ?? '').toString();
+    final String bankOwner = (savedBank?['atasNama'] ?? '').toString();
+
+    if (bankName.isEmpty || bankNumber.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Silakan simpan Rekening Bank terlebih dahulu sebelum transfer.',
+          ),
+        ),
+      );
+      _showBankAccountDialog(context);
+      return;
+    }
+
+    final TextEditingController amountCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Transfer Bank'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Tujuan: $bankName - $bankNumber'
+                '${bankOwner.isNotEmpty ? " ($bankOwner)" : ""}',
+                style: AppTypography.bodySm(color: AppColors.lightOnSurface),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Saldo tersedia: ${AppFormatters.formatRupiah(saldo)}',
+                style: AppTypography.bodySm(
+                  color: AppColors.lightOnSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nominal Transfer (Rp)',
+                  hintText: 'Contoh: 5000',
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final int? nominal = int.tryParse(amountCtrl.text.trim());
+                if (nominal == null || nominal <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Masukkan nominal yang valid.'),
+                    ),
+                  );
+                  return;
+                }
+                if (nominal > saldo) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Nominal melebihi saldo tersedia.'),
+                    ),
+                  );
+                  return;
+                }
+                final User? user = FirebaseAuth.instance.currentUser;
+                if (user == null) return;
+                try {
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user.uid)
+                      .set(
+                    <String, dynamic>{
+                      'saldo': FieldValue.increment(-nominal),
+                    },
+                    SetOptions(merge: true),
+                  );
+                  if (!context.mounted) return;
+                  Navigator.of(dialogContext).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Transfer ${AppFormatters.formatRupiah(nominal)} ke $bankName berhasil.',
+                      ),
+                    ),
+                  );
+                } catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Gagal memproses transfer: $e')),
+                  );
+                }
+              },
+              child: const Text('Transfer'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final String? userId = _authService.currentUser?.uid;
+
     return Scaffold(
       backgroundColor: AppColors.lightSurface,
       bottomNavigationBar: widget.showBottomNav
@@ -103,46 +417,100 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
           : null,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: AppSpacing.mobileViewportWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _buildHeader(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.pageMargin,
+        child: StreamBuilder<UserProfile?>(
+          stream: _authService.watchCurrentUserProfile(),
+          builder: (
+            BuildContext context,
+            AsyncSnapshot<UserProfile?> userSnapshot,
+          ) {
+            final int saldo = userSnapshot.data?.saldo ?? 0;
+
+           return StreamBuilder<DocumentSnapshot>(
+              stream: userId == null
+                  ? const Stream<DocumentSnapshot>.empty()
+                  : FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(userId)
+                      .snapshots(),
+              builder: (
+                BuildContext context,
+                AsyncSnapshot<DocumentSnapshot> docSnap,
+              ) {
+                final data = docSnap.data?.data() as Map<String, dynamic>?;
+                final Map<String, dynamic>? rawBank =
+                    data?['rekeningBank'] as Map<String, dynamic>?;
+
+                return StreamBuilder<List<DepositRecord>>(
+                  stream: _depositService.watchDeposits(userId: userId),
+                  builder: (
+                    BuildContext context,
+                    AsyncSnapshot<List<DepositRecord>> depositSnapshot,
+                  ) {
+                    final List<DepositRecord> deposits =
+                        depositSnapshot.data ?? const <DepositRecord>[];
+                    final int totalUangMasuk = deposits
+                        .where((item) => item.metodePenerimaan == 'saldo')
+                        .fold<int>(
+                          0,
+                          (int sum, DepositRecord item) =>
+                              sum + item.totalNilai,
+                        );
+
+                    return SingleChildScrollView(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: AppSpacing.mobileViewportWidth,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.section,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                _buildHeader(rawBank),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.pageMargin,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: <Widget>[
+                                      _buildWalletHeroCard(saldo, rawBank),
+                                      const SizedBox(
+                                        height: AppSpacing.gutterXl,
+                                      ),
+                                      _buildSummaryRow(totalUangMasuk),
+                                      const SizedBox(
+                                        height: AppSpacing.gutterXl,
+                                      ),
+                                      _buildSavedBankCard(rawBank),
+                                      const SizedBox(
+                                        height: AppSpacing.gutterXl,
+                                      ),
+                                      _buildMutationsSection(deposits),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildWalletHeroCard(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildSummaryRow(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildSavedBankCard(),
-                          const SizedBox(height: AppSpacing.gutterXl),
-                          _buildMutationsSection(),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+                    );
+                  },
+                );
+              },
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(Map<String, dynamic>? rawBank) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.pageMargin,
@@ -172,39 +540,47 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
               ],
             ),
           ),
-          InkWell(
-            onTap: () {},
-            borderRadius: AppRadius.borderFull,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.gutterMd,
-                vertical: AppSpacing.gutterSm,
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showBankAccountDialog(
+                context,
+                currentBank: (rawBank?['bank'] ?? '').toString(),
+                currentNumber: (rawBank?['nomor'] ?? '').toString(),
+                currentOwner: (rawBank?['atasNama'] ?? '').toString(),
               ),
-              decoration: BoxDecoration(
-                color: AppColors.lightSurfaceContainerLowest,
-                borderRadius: AppRadius.borderFull,
-                border: Border.all(
-                  color: AppColors.lightOutlineVariant,
-                  width: 1,
+              borderRadius: AppRadius.borderFull,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.gutterMd,
+                  vertical: AppSpacing.gutterSm,
                 ),
-                boxShadow: AppShadows.sm,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const Icon(
-                    Icons.credit_card_outlined,
-                    size: 18,
-                    color: AppColors.lightPrimary,
+                decoration: BoxDecoration(
+                  color: AppColors.lightSurfaceContainerLowest,
+                  borderRadius: AppRadius.borderFull,
+                  border: Border.all(
+                    color: AppColors.lightOutlineVariant,
+                    width: 1,
                   ),
-                  const SizedBox(width: AppSpacing.gutterXs),
-                  Text(
-                    'Rekening',
-                    style: AppTypography.labelSm(
-                      color: AppColors.lightOnSurface,
+                  boxShadow: AppShadows.sm,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.credit_card_outlined,
+                      size: 18,
+                      color: AppColors.lightPrimary,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: AppSpacing.gutterXs),
+                    Text(
+                      'Rekening',
+                      style: AppTypography.labelSm(
+                        color: AppColors.lightOnSurface,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -213,7 +589,7 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
     );
   }
 
-  Widget _buildWalletHeroCard() {
+  Widget _buildWalletHeroCard(int saldo, Map<String, dynamic>? rawBank) {
     return Container(
       padding: AppSpacing.cardPadding,
       decoration: const BoxDecoration(
@@ -269,7 +645,7 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
           ),
           const SizedBox(height: AppSpacing.gutterLg),
           Text(
-            _isBalanceVisible ? 'Rp 245.500' : 'Rp ••••••',
+            _isBalanceVisible ? AppFormatters.formatRupiah(saldo) : 'Rp ••••••',
             style: AppTypography.metricLg(color: AppColors.lightOnPrimary)
                 .copyWith(
               fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
@@ -291,7 +667,7 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
                     label: 'Tarik Tunai',
                     backgroundColor: AppColors.lightSurfaceContainerLowest,
                     foregroundColor: AppColors.lightPrimary,
-                    onTap: () {},
+                    onTap: () => _showTarikTunaiDialog(context, saldo),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.gutterSm),
@@ -301,7 +677,8 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
                     label: 'Transfer Bank',
                     backgroundColor: AppColors.lightPrimaryContainer,
                     foregroundColor: AppColors.lightOnPrimaryContainer,
-                    onTap: () {},
+                    onTap: () =>
+                        _showTransferBankDialog(context, saldo, rawBank),
                   ),
                 ),
               ],
@@ -312,7 +689,7 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
     );
   }
 
-  Widget _buildSummaryRow() {
+  Widget _buildSummaryRow(int totalUangMasuk) {
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -323,18 +700,18 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
               iconBg: AppColors.successContainer,
               iconColor: AppColors.onSuccessContainer,
               label: 'Total Uang Masuk',
-              amount: 'Rp 382.000',
+              amount: AppFormatters.formatRupiah(totalUangMasuk),
               amountColor: AppColors.lightPrimary,
             ),
           ),
           const SizedBox(width: AppSpacing.gutterSm),
-          Expanded(
+          const Expanded(
             child: _MutationSummaryCard(
               icon: Icons.north_east,
               iconBg: AppColors.lightSurfaceContainerLow,
               iconColor: AppColors.lightOnSurface,
               label: 'Total Uang Keluar',
-              amount: 'Rp 136.500',
+              amount: 'Rp 0',
               amountColor: AppColors.lightOnSurface,
             ),
           ),
@@ -343,75 +720,92 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
     );
   }
 
-  Widget _buildSavedBankCard() {
-    return InkWell(
-      onTap: () {},
-      borderRadius: AppRadius.borderMd,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.gutterMd),
-        decoration: BoxDecoration(
-          color: AppColors.lightSurfaceContainerLowest,
-          borderRadius: AppRadius.borderMd,
-          border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
-          boxShadow: AppShadows.sm,
+  Widget _buildSavedBankCard(Map<String, dynamic>? rawBank) {
+    final String bankName = (rawBank?['bank'] ?? '').toString();
+    final String bankNumber = (rawBank?['nomor'] ?? '').toString();
+    final String bankOwner = (rawBank?['atasNama'] ?? '').toString();
+    final bool hasBank = bankName.isNotEmpty && bankNumber.isNotEmpty;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _showBankAccountDialog(
+          context,
+          currentBank: bankName,
+          currentNumber: bankNumber,
+          currentOwner: bankOwner,
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: <Widget>[
-            Expanded(
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: const BoxDecoration(
-                      color: AppColors.lightPrimaryContainer,
-                      borderRadius: AppRadius.borderDefault,
+        borderRadius: AppRadius.borderMd,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.gutterMd),
+          decoration: BoxDecoration(
+            color: AppColors.lightSurfaceContainerLowest,
+            borderRadius: AppRadius.borderMd,
+            border: Border.all(color: AppColors.lightOutlineVariant, width: 1),
+            boxShadow: AppShadows.sm,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Expanded(
+                child: Row(
+                  children: <Widget>[
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: const BoxDecoration(
+                        color: AppColors.lightPrimaryContainer,
+                        borderRadius: AppRadius.borderDefault,
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.account_balance_outlined,
+                        size: 20,
+                        color: AppColors.lightOnPrimaryContainer,
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.account_balance_outlined,
-                      size: 20,
-                      color: AppColors.lightOnPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.gutterMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'Bank BCA •••• 4821',
-                          style: AppTypography.titleMd(
-                            color: AppColors.lightOnSurface,
+                    const SizedBox(width: AppSpacing.gutterMd),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Rekening Bank Tersimpan',
+                            style: AppTypography.titleMd(
+                              color: AppColors.lightOnSurface,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.gutterXs),
-                        Text(
-                          'Rekening utama • Budi Santoso',
-                          style: AppTypography.bodySm(
-                            color: AppColors.lightOnSurfaceVariant,
+                          const SizedBox(height: AppSpacing.gutterXs),
+                          Text(
+                            hasBank
+                                ? '$bankName • $bankNumber'
+                                    '${bankOwner.isNotEmpty ? " ($bankOwner)" : ""}'
+                                : 'Belum ada rekening bank tersimpan',
+                            style: AppTypography.bodySm(
+                              color: AppColors.lightOnSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Icon(
-              Icons.chevron_right,
-              size: 20,
-              color: AppColors.lightOnSurfaceVariant,
-            ),
-          ],
+              const Icon(
+                Icons.chevron_right,
+                size: 20,
+                color: AppColors.lightOnSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMutationsSection() {
-    final List<WargaTransactionItem> items = _filteredMutations;
+  Widget _buildMutationsSection(List<DepositRecord> deposits) {
+    final List<WargaTransactionItem> items = _buildFilteredMutations(deposits);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -472,16 +866,24 @@ class _DompetDigitalScreenState extends State<DompetDigitalScreen> {
           }).toList(),
         ),
         const SizedBox(height: AppSpacing.gutterMd),
-        Column(
-          children: List<Widget>.generate(items.length, (int index) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: index < items.length - 1 ? AppSpacing.gutterSm : 0,
-              ),
-              child: WargaTransactionCard(item: items[index]),
-            );
-          }),
-        ),
+        if (items.isEmpty)
+          const WargaEmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            message: 'Belum ada mutasi saldo',
+            subtitle:
+                'Mutasi akan muncul otomatis setelah Anda menyetor sampah ke saldo.',
+          )
+        else
+          Column(
+            children: List<Widget>.generate(items.length, (int index) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: index < items.length - 1 ? AppSpacing.gutterSm : 0,
+                ),
+                child: WargaTransactionCard(item: items[index]),
+              );
+            }),
+          ),
       ],
     );
   }
